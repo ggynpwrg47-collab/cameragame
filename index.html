@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kamera-Party</title>
+<meta name="theme-color" content="#1a1240">
+<link rel="stylesheet" href="css/style.css?v=1">
+</head>
+<body class="home">
+<div class="stars"></div>
+<div class="wrap">
+  <h1 class="logo">Kamera-Party</h1>
+  <p>Bewegungsspiele für den Fernseher: Ein Handy filmt euch, der TV zeigt euch im Spiel. Fangt mit den Händen, was durch die Luft fliegt!</p>
+  <div class="choices">
+    <a class="choice" href="tv.html" id="tvLink">
+      <b>📺 Auf diesem Bildschirm starten</b>
+      <span>Auf dem TV oder Laptop öffnen. Hier läuft das Spiel.</span>
+    </a>
+    <a class="choice" href="cam.html" id="camLink">
+      <b>📷 Handy als Kamera</b>
+      <span>Auf dem Handy öffnen und den Raum-Code vom Fernseher eingeben.</span>
+    </a>
+    <a class="choice" href="tv.html?demo">
+      <b>🖱️ Demo ohne Handy</b>
+      <span>Zum Ausprobieren: Die Maus ist die Hand.</span>
+    </a>
+  </div>
+  <p style="margin-top:32px;font-size:15px">Tipp: Alle Geräte am besten im selben WLAN.</p>
+</div>
+<script>
+  // ?local (Testmodus) an die Links weitergeben
+  if (/[?&]local\b/.test(location.search)) {
+    document.getElementById('tvLink').href += '?local';
+    document.getElementById('camLink').href += '?local';
+  }
+</script>
+</body>
+</html>

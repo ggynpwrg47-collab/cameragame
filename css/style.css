@@ -1,0 +1,291 @@
+:root {
+  --bg1: #1a1240;
+  --bg2: #3b1d6e;
+  --card: rgba(255, 255, 255, 0.08);
+  --card-strong: rgba(255, 255, 255, 0.14);
+  --text: #fff;
+  --muted: rgba(255, 255, 255, 0.65);
+  --gold: #ffd166;
+  --ok: #2ecc71;
+  --bad: #ff5d73;
+  --p0: #4cc9f0;
+  --p1: #ff5d8f;
+}
+
+* { box-sizing: border-box; }
+
+html { background-color: var(--bg1); }
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+  color: var(--text);
+  font-family: "Nunito", "Segoe UI", system-ui, -apple-system, sans-serif;
+  background: radial-gradient(ellipse at top, var(--bg2), var(--bg1) 70%) fixed;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+.hidden { display: none !important; }
+.muted { color: var(--muted); }
+.small { font-size: 0.8em; }
+.gold { color: var(--gold); font-weight: 900; }
+.big-emoji { font-size: 4em; line-height: 1.1; }
+.spin { animation: spin 2s linear infinite; display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.stars {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(2px 2px at 10% 20%, #fff8, transparent),
+    radial-gradient(1.5px 1.5px at 30% 70%, #fff6, transparent),
+    radial-gradient(2px 2px at 55% 15%, #fff7, transparent),
+    radial-gradient(1.5px 1.5px at 75% 55%, #fff5, transparent),
+    radial-gradient(2px 2px at 90% 30%, #fff8, transparent),
+    radial-gradient(1.5px 1.5px at 20% 90%, #fff5, transparent),
+    radial-gradient(2px 2px at 85% 85%, #fff6, transparent);
+  animation: twinkle 6s ease-in-out infinite alternate;
+}
+@keyframes twinkle { from { opacity: 0.4; } to { opacity: 1; } }
+
+.logo {
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  background: linear-gradient(90deg, #ffd166, #ff8fab, #9d8cff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  margin: 0;
+}
+
+.btn {
+  width: 100%;
+  padding: 16px;
+  border-radius: 14px;
+  font-size: 20px;
+  font-weight: 900;
+  background: linear-gradient(90deg, #ffd166, #ff8fab);
+  color: #2a1450;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3);
+}
+.btn:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3); }
+.btn.ghost { background: var(--card-strong); color: #fff; }
+.btn:disabled { opacity: 0.45; }
+.btn.small { width: auto; padding: 8px 14px; font-size: 15px; }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 3vh;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.7);
+  padding: 0.5em 1.2em;
+  border-radius: 2em;
+  font-size: 1.1em;
+  z-index: 20;
+}
+
+/* =================================================================
+   TV
+   ================================================================= */
+body.tv { overflow: hidden; font-size: 1.6vw; }
+
+#stage { position: fixed; inset: 0; transition: filter 0.6s; }
+#stage.dim { filter: brightness(0.45) blur(2px); }
+#feed {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);   /* Spiegelbild – die Körperpunkte werden genauso gespiegelt */
+}
+#fx { position: absolute; inset: 0; }
+
+#hud {
+  position: fixed;
+  top: 2.5vh;
+  left: 3vw;
+  right: 3vw;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  pointer-events: none;
+  z-index: 5;
+}
+#hud:empty { display: none; }
+#hud .score, #hud .timer {
+  background: rgba(10, 6, 30, 0.6);
+  border-radius: 1em;
+  padding: 0.25em 0.8em;
+  font-weight: 900;
+  font-size: 2.6em;
+  min-width: 4.5em;
+  text-align: center;
+  backdrop-filter: blur(4px);
+}
+#hud .score.p0 { border: 0.12em solid var(--p0); }
+#hud .score.p1 { border: 0.12em solid var(--p1); }
+#hud .score.ghost { font-size: 1.6em; opacity: 0.8; }
+#hud .timer { min-width: 2.6em; color: var(--gold); }
+#hud .timer.hurry { color: var(--bad); animation: pulse 0.5s ease-in-out infinite alternate; }
+@keyframes pulse { to { transform: scale(1.1); } }
+
+#panel {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 10;
+}
+#panel:empty { display: none; }
+#panel .card {
+  background: rgba(20, 12, 50, 0.85);
+  border-radius: 1.2em;
+  padding: 1.5em 2.5em;
+  text-align: center;
+  max-width: 70vw;
+  pointer-events: auto;
+  box-shadow: 0 1em 3em rgba(0, 0, 0, 0.4);
+}
+#panel .card.wide { max-width: 85vw; }
+#panel .card h1 { font-size: 3em; margin: 0.2em 0; }
+#panel .card .btn { width: auto; padding: 0.6em 2em; margin-top: 1em; font-size: 1em; }
+#panel .card .logo { font-size: 3.4em; margin-bottom: 0.4em; }
+#panel .join { display: flex; gap: 2.5em; align-items: center; text-align: left; }
+#panel .qr { background: #fff; border-radius: 0.6em; padding: 0.5em; width: 15em; height: 15em; flex: none; }
+#panel .qr svg { width: 100%; height: 100%; display: block; }
+#panel .join-text p { font-size: 1.3em; margin: 0.3em 0; }
+#panel .code-label { color: var(--muted); font-size: 1em !important; margin-top: 1em !important; }
+#panel .room-code { font-size: 4.5em; font-weight: 900; letter-spacing: 0.15em; color: var(--gold); line-height: 1; }
+
+#panel .banner {
+  position: absolute;
+  bottom: 4vh;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  background: rgba(10, 6, 30, 0.6);
+  padding: 0.6em 2em;
+  border-radius: 1.2em;
+  backdrop-filter: blur(4px);
+  white-space: nowrap;
+}
+#panel .banner h1 { font-size: 2.8em; }
+#panel .banner p { font-size: 1.5em; margin: 0.3em 0 0; }
+#panel .banner p:empty { display: none; }
+
+.duel { display: flex; gap: 2em; justify-content: center; margin: 0.6em 0; }
+.duel-p { border: 0.15em solid var(--c); border-radius: 0.8em; padding: 0.4em 1.4em; }
+.duel-p b { display: block; font-size: 3em; color: var(--c); }
+.duel-p span { color: var(--muted); }
+
+/* =================================================================
+   Handy
+   ================================================================= */
+body.phone {
+  font-size: 17px;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.phone #app {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+  position: relative;
+}
+.phone .center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+  max-width: 420px;
+  margin: 0 auto;
+  width: 100%;
+}
+.phone h1 { font-size: 34px; }
+.code-input {
+  font: inherit;
+  font-size: 44px;
+  font-weight: 900;
+  letter-spacing: 0.3em;
+  text-align: center;
+  text-transform: uppercase;
+  width: 100%;
+  padding: 10px 0 10px 0.3em;
+  border-radius: 14px;
+  border: 2px solid var(--card-strong);
+  background: var(--card);
+  color: #fff;
+}
+.err { color: var(--bad); min-height: 1.2em; }
+
+.cam-wrap { display: flex; flex-direction: column; gap: 12px; max-width: 720px; margin: 0 auto; width: 100%; }
+.preview {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.preview video, .preview canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.preview video.mirror { transform: scaleX(-1); }
+.detect {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  background: rgba(0, 0, 0, 0.6);
+  border-radius: 1em;
+  padding: 2px 10px;
+  font-size: 14px;
+}
+.detect:empty { display: none; }
+.detect.ok { color: #9ef01a; }
+.status:empty { display: none; }
+.status { line-height: 1.4; }
+#info { display: flex; flex-direction: column; gap: 6px; }
+.pill { background: var(--card); border-radius: 12px; padding: 8px 12px; font-size: 15px; }
+.pill.ok { color: #9ef01a; }
+.pill.bad { color: var(--bad); }
+.row { display: flex; gap: 10px; }
+.row .btn { font-size: 17px; padding: 14px 8px; }
+.tip { color: var(--muted); font-size: 14px; line-height: 1.45; margin: 0; }
+
+/* Handy quer: Vorschau links, Bedienung rechts */
+@media (orientation: landscape) and (max-height: 500px) {
+  .cam-wrap { display: grid; grid-template-columns: 1.3fr 1fr; max-width: none; align-items: start; }
+  .cam-wrap .preview { grid-row: span 5; }
+}
+
+/* =================================================================
+   Startseite
+   ================================================================= */
+body.home .wrap { max-width: 640px; margin: 0 auto; padding: 8vh 20px 40px; text-align: center; position: relative; }
+body.home h1 { font-size: 52px; }
+body.home p { color: var(--muted); font-size: 18px; line-height: 1.5; }
+.choices { display: grid; gap: 16px; margin-top: 32px; }
+.choice {
+  display: block;
+  text-decoration: none;
+  color: #fff;
+  background: var(--card);
+  border-radius: 18px;
+  padding: 22px;
+  text-align: left;
+  border: 2px solid transparent;
+}
+.choice:hover { border-color: var(--gold); }
+.choice b { font-size: 22px; display: block; margin-bottom: 4px; }
+.choice span { color: var(--muted); }

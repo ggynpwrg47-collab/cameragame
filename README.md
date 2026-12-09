@@ -7,21 +7,36 @@ Läuft komplett im Browser, ohne eigenen Server und ohne App-Installation (gleic
 ## Spielen
 
 1. Auf dem **Fernseher** (Fire TV/Silk, Chromecast mit Google TV, Laptop per HDMI …)
-   `https://<github-name>.github.io/cameragame/tv.html` öffnen.
+   https://ggynpwrg47-collab.github.io/cameragame/tv.html öffnen.
 2. Mit **einem Handy** den QR-Code scannen (oder `…/cam.html` öffnen und den Raum-Code eingeben) und die Kamera erlauben.
 3. Handy **quer** unter oder neben den Fernseher stellen, Rückkamera zu euch, **2–3 m Abstand**.
    Alle Spieler sollten von Kopf bis Hüfte im Bild sein.
-4. **Beide Hände hoch** halten, bis der Ring voll ist, dann geht die Runde los (oder „▶ Runde starten“ am Handy, oder `Enter` am TV).
+4. Im **Menü** stehen die Spiele links und rechts am Rand: **eine Hand kurz auf ein Spiel halten**, bis die Karte voll ist
+   (oder am Handy antippen, oder am TV mit Pfeiltasten + `Enter`).
+5. Nach der Runde: Hand auf **„Nochmal“** oder **„Andere Spiele“** halten.
 
-**Am TV/Laptop:** `Enter` = Start · `Esc` = Runde abbrechen · `F` = Vollbild · `M` = Ton an/aus
+**Am TV/Laptop:** Pfeiltasten + `Enter` = Spiel wählen · `Esc` = zurück ins Menü · `F` = Vollbild · `M` = Ton an/aus
 
 ## Spiele
 
+Alle Spiele dauern 60 Sekunden, allein (Rekordjagd) oder zu zweit: 💙 Blau (links) gegen 🩷 Pink (rechts).
+
 | Spiel | Ablauf |
 |---|---|
-| 🫧 **Seifenblasen-Jagd** | 60 Sekunden lang steigen Blasen auf, die man mit den Händen zerplatzt. Klein = 20, normal = 10, ⭐ Gold = 50, 💣 Bombe = −30 Punkte. Schnell hintereinander gibt's Combo-Bonus. Allein auf Rekordjagd oder zu zweit: 💙 Blau (links) gegen 🩷 Pink (rechts). |
+| 🫧 **Seifenblasen-Jagd** | Blasen steigen auf, mit den Händen zerplatzen. Klein = 20, normal = 10, ⭐ Gold = 50, 💣 Bombe = −30. Schnelle Treffer geben Combo-Bonus. |
+| 🍉 **Obst-Ninja** | Obst fliegt hoch und wird mit **schnellen Wischbewegungen** zerschnitten (langsam durchfassen zählt nicht). Mehrere Früchte in einem Schwung = Bonus. 💣 = −30. |
+| ☄️ **Meteoritenregen** | Steine fallen vom Himmel (rote Warnung oben). Mit dem **ganzen Körper ausweichen**: Fürs Durchhalten gibt's laufend Punkte, jeder Treffer an Kopf oder Rumpf −40. ⭐ einsammeln = +25. |
+| 🧤 **Torwart** | Bälle fliegen aus der Tiefe aufs Tor, ein Kreis zeigt, wo sie ankommen. Mit den Händen halten = +20, Goldball +40. Zu zweit hütet jeder seine Tor-Hälfte. |
+| 👏 **Fliegen klatschen** | Insekten schwirren herum: **in die Hände klatschen**, wo eine 🐝 Biene (+15) oder 🪰 Fliege (+25) ist. 🦋 Schmetterlinge verschonen (−20)! |
+| 🕺 **Figuren-Challenge** | Eine Figur wird angesagt (Flugzeug, Superheld, Pinguin, Disco …), an jedem Spieler erscheinen zwei Zielkreise. Beide Hände rein, je schneller, desto mehr Punkte. Wer zu zweit Erster ist, bekommt +10. |
 
-Ideen für weitere Spiele: Obst-Ninja, Loch in der Wand, Meteoritenregen, Torwart, Spiegel-Duell, Rhythmus-Tanz, Quiz mit dem Körper.
+Weitere Ideen: Loch in der Wand, Rhythmus-Tanz, Quiz mit dem Körper, Schere-Stein-Papier.
+
+### Eigene Spiele
+
+Jedes Spiel ist eine Datei in [`js/games/`](js/games/) und meldet sich mit `CamGames.register({...})` an
+(Aufbau siehe [`js/games/registry.js`](js/games/registry.js)), dann in `tv.html` einbinden. Die Spiele bekommen
+über `api` die Spieler mit Händen, Kopf und Rumpf, Punkte-Vergabe, Effekte und Sounds.
 
 ## Technik
 
@@ -41,7 +56,7 @@ Ideen für weitere Spiele: Obst-Ninja, Loch in der Wand, Meteoritenregen, Torwar
 python3 -m http.server 8000
 ```
 
-- `http://localhost:8000/tv.html?demo`: Die **Maus ist die Hand**, zum Ausprobieren des Spiels.
+- `http://localhost:8000/tv.html?demo`: Die **Maus ist die Hand** (Klick = Klatschen), zum Ausprobieren. Die Figuren-Challenge braucht einen echten Körper und fehlt hier.
 - `http://localhost:8000/tv.html?local`: TV und Kamera-Seite in zwei Tabs desselben Browsers, ohne Internet
   (Laptop-Kamera, nur Skelett, kein Videobild am „TV“).
 

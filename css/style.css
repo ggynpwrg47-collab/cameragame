@@ -178,6 +178,13 @@ body.tv { overflow: hidden; font-size: 1.6vw; }
 #panel .banner h1 { font-size: 2.8em; }
 #panel .banner p { font-size: 1.5em; margin: 0.3em 0 0; }
 #panel .banner p:empty { display: none; }
+#panel .banner.howto { white-space: normal; max-width: 80vw; }
+#panel .banner.howto p { font-size: 1.4em; }
+#panel .card.result { margin-top: 18vh; }
+
+.games { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.games .btn { font-size: 15px; padding: 12px 6px; }
+.games .btn.cur { outline: 3px solid var(--gold); }
 
 .duel { display: flex; gap: 2em; justify-content: center; margin: 0.6em 0; }
 .duel-p { border: 0.15em solid var(--c); border-radius: 0.8em; padding: 0.4em 1.4em; }

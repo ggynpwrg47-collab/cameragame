@@ -70,6 +70,10 @@ var Sound = (function () {
       noise(0.5, 0.5, 600);
       tone(140, 0, 0.4, 'sawtooth', 0.15, 40);
     },
+    slice: function () { noise(0.12, 0.25, 6000); tone(900, 0, 0.1, 'sine', 0.08, 300); },
+    save: function () { noise(0.08, 0.5, 900); tone(220, 0, 0.12, 'triangle', 0.2, 110); tone(784, 0.05, 0.15, 'triangle', 0.1); },
+    goal: function () { tone(330, 0, 0.25, 'sawtooth', 0.08, 200); noise(0.6, 0.12, 2500); },
+    clap: function () { noise(0.07, 0.6, 5000); },
     beep: function (high) { tone(high ? 1046 : 523, 0, high ? 0.35 : 0.15, 'square', 0.08); },
     tick: function () { tone(1200, 0, 0.04, 'square', 0.04); },
     fanfare: function () {

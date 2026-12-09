@@ -248,8 +248,9 @@
       '<div class="detect" id="detect"></div></div>' +
       '<div class="status" id="status"></div>' +
       '<div id="info"></div>' +
+      '<div class="games" id="games"></div>' +
       '<div class="row">' +
-      '<button class="btn" id="startRound">▶ Runde starten</button>' +
+      '<button class="btn ghost" id="toMenu">🏠 Menü</button>' +
       '<button class="btn ghost" id="flip">🔄 Kamera wechseln</button>' +
       '</div>' +
       '<p class="tip">📐 Handy <b>quer</b> hinstellen (z. B. unter den Fernseher), 2–3 m Abstand. ' +
@@ -262,7 +263,11 @@
       localStorage.setItem('camgame-facing', facing);
       startCamera().then(function () { send({ t: 'hello', facing: facing }); });
     };
-    $('startRound').onclick = function () { send({ t: 'cmd', c: 'start' }); };
+    $('toMenu').onclick = function () { send({ t: 'cmd', c: 'menu' }); };
+    $('games').onclick = function (e) {
+      var b = e.target.closest('[data-game]');
+      if (b) send({ t: 'cmd', c: 'start', game: b.getAttribute('data-game') });
+    };
     $('leave').onclick = function () { if (link) link.close(); link = null; renderJoin(); };
     renderInfo();
   }
@@ -289,15 +294,22 @@
     if (connected) parts.push('<div class="pill ok">📺 Mit Fernseher verbunden · Raum ' + esc(code) + '</div>');
     if (tvState) {
       var t = tvState;
-      var txt = t.phase === 'playing' ? '🫧 Runde läuft – noch ' + t.time + ' s'
-        : t.phase === 'countdown' ? '⏳ Gleich geht\'s los …'
+      var g = t.game || { icon: '🎮', title: '' };
+      var txt = t.phase === 'playing' ? g.icon + ' ' + esc(g.title) + ' – noch ' + t.time + ' s'
+        : t.phase === 'countdown' ? '⏳ Gleich geht\'s los: ' + g.icon + ' ' + esc(g.title)
         : t.phase === 'result' ? '🏁 Runde vorbei'
-        : '✋ Bereit – beide Hände hoch zum Starten';
+        : '✋ Am TV eine Hand auf ein Spiel halten – oder hier antippen';
       parts.push('<div class="pill">' + txt + (t.scores && t.scores.length ? ' · ' + t.scores.map(function (s, i) { return (i ? '🩷 ' : '💙 ') + s; }).join('  ') : '') + '</div>');
-      var b = $('startRound');
-      if (b) b.disabled = t.phase === 'playing' || t.phase === 'countdown';
     }
     el.innerHTML = parts.join('');
+    var gm = $('games');
+    if (gm) {
+      var pick = tvState && (tvState.phase === 'menu' || tvState.phase === 'result') && tvState.games;
+      var html = pick ? tvState.games.map(function (x) {
+        return '<button class="btn ghost' + (tvState.phase === 'result' && x.id === tvState.game.id ? ' cur' : '') + '" data-game="' + esc(x.id) + '">' + x.icon + ' ' + esc(x.title) + '</button>';
+      }).join('') : '';
+      if (gm.innerHTML !== html) gm.innerHTML = html;
+    }
   }
 
   renderJoin();

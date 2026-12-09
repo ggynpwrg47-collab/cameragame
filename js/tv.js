@@ -1,21 +1,21 @@
-/* Kamera-Spiel – TV. Zeigt das Kamerabild vom Handy gespiegelt als Hintergrund,
- * bekommt die Körperpunkte der Spieler und lässt darüber das Spiel laufen.
+/* Kamera-Party – TV. Zeigt das Kamerabild vom Handy gespiegelt als Hintergrund,
+ * bekommt die Körperpunkte der Spieler und lässt darüber die Spiele laufen.
+ * Die Spiele selbst stehen in js/games/*.js und melden sich bei CamGames an.
  *
- * Spiel 1: Seifenblasen-Jagd – Blasen steigen auf, mit den Händen zerplatzen.
- *
- * Testmodi:  ?demo  → ohne Handy, die Maus ist die Hand
+ * Testmodi:  ?demo  → ohne Handy, die Maus ist die Hand (Klick = Klatschen)
  *            ?local → Handy-Seite in einem zweiten Tab (ohne Videobild) */
 (function () {
-  var ROUND_S = 60;
-  var HANDS_UP_MS = 900;     // so lange beide Hände hoch = Start
-  var RESULT_MS = 15000;     // Ergebnis zeigen, dann zurück
+  var RESULT_MS = 20000;     // Ergebnis zeigen, dann zurück ins Menü
   var POSE_TIMEOUT_MS = 600; // ältere Körperpunkte gelten als "niemand da"
+  var DWELL_S = 1.2;         // so lange eine Hand auf eine Karte halten = auswählen
+  var COUNTDOWN_MS = 4000;
   var PLAYER = [
     { name: 'Blau', color: '#4cc9f0', glow: 'rgba(76,201,240,0.55)', emoji: '💙' },
     { name: 'Pink', color: '#ff5d8f', glow: 'rgba(255,93,143,0.55)', emoji: '🩷' }
   ];
 
   var demo = /[?&]demo\b/.test(location.search);
+  var GAMES = CamGames.list.filter(function (g) { return !(demo && g.needsBody); });
 
   var stage = document.getElementById('stage');
   var feed = document.getElementById('feed');
@@ -27,31 +27,31 @@
   var W = 0, H = 0, DPR = 1;
   var code = null;
   var net = null;
-  var phase = 'connecting'; // connecting | waiting | ready | countdown | playing | result | error
+  var phase = 'connecting'; // connecting | waiting | menu | countdown | playing | result | error
   var phaseAt = performance.now();
   var cam = null;           // { cid, facing, hasVideo }
   var pose = { at: 0, seq: 0, fw: 16, fh: 9, list: [] };
   var players = [newPlayer(0), newPlayer(1)];
   var nPlayers = 1;
-  var bubbles = [];
+  var game = GAMES[0];
   var particles = [];
   var floaters = [];
-  var shake = 0, flash = 0;
-  var spawnAcc = 0;
+  var shakeT = 0, flashT = 0, flashColor = '255,40,40';
   var roundStart = 0;
   var lastSecond = -1;
-  var best = +(localStorage.getItem('camgame-best-bubbles') || 0);
   var newBest = false;
   var mouse = { x: -1, y: -1, at: 0 };
   var lastStateSent = '';
+  var cards = [];           // Auswahl-Karten auf dem Bildschirm (Menü / Ergebnis)
+  var keySel = 0;           // per Fernbedienung markierte Karte
 
   function newPlayer(i) {
     return {
-      i: i, score: 0, combo: 0, lastPop: 0, cx: i ? 0.75 : 0.25, seen: 0, upSince: 0,
-      hands: [hand(), hand()], pts: null
+      i: i, score: 0, combo: 0, lastPop: 0, cx: i ? 0.75 : 0.25, seen: 0,
+      hands: [hand(), hand()], pts: null, sw: 0, apart: false, color: PLAYER[i].color, glow: PLAYER[i].glow
     };
   }
-  function hand() { return { x: 0, y: 0, px: 0, py: 0, tx: 0, ty: 0, on: false, fresh: false }; }
+  function hand() { return { x: 0, y: 0, px: 0, py: 0, tx: 0, ty: 0, on: false, fresh: false, speed: 0, trail: [] }; }
 
   function esc(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
@@ -59,6 +59,11 @@
     });
   }
   function rand(a, b) { return a + Math.random() * (b - a); }
+  function bestOf(id) { return +(localStorage.getItem('camgame-best-' + id) || 0); }
+  function gameById(id) {
+    for (var i = 0; i < GAMES.length; i++) if (GAMES[i].id === id) return GAMES[i];
+    return null;
+  }
 
   /* ================================================================ Raum / Verbindung */
   function joinUrl() {
@@ -86,21 +91,22 @@
         // immer nur ein Kamera-Handy: das neueste gewinnt
         cam = { cid: cid, facing: 'environment', hasVideo: false };
         Sound.join();
-        if (phase === 'waiting') setPhase('ready');
+        if (phase === 'waiting') setPhase('menu');
         sendState(true);
       },
       onData: function (cid, msg) {
         if (!cam || cid !== cam.cid || !msg) return;
         if (msg.t === 'pose') onPose(msg);
-        else if (msg.t === 'hello') cam.facing = msg.facing;
-        else if (msg.t === 'cmd' && msg.c === 'start') tryStart();
+        else if (msg.t === 'hello') { cam.facing = msg.facing; sendState(true); }
+        else if (msg.t === 'cmd' && msg.c === 'start') startGame(gameById(msg.game) || game);
+        else if (msg.t === 'cmd' && msg.c === 'menu') toMenu();
       },
       onClose: function (cid) {
         if (!cam || cid !== cam.cid) return;
         cam = null;
         feed.srcObject = null;
         pose.list = [];
-        if (phase === 'ready') setPhase('waiting');
+        if (phase === 'menu') setPhase('waiting');
         toast('📷 Kamera-Handy getrennt');
       },
       onStream: function (cid, stream) {
@@ -109,7 +115,6 @@
         feed.srcObject = stream;
         var p = feed.play();
         if (p && p.catch) p.catch(function () { toast('▶ OK/Enter drücken, um das Kamerabild zu starten'); });
-        renderPanel();
       },
       onStreamEnd: function (cid, stream) {
         // beim Kamerawechsel kommt das neue Bild evtl. vor dem Ende des alten
@@ -129,7 +134,9 @@
     if (!net || !cam) return;
     var msg = {
       t: 'state', phase: phase,
-      time: phase === 'playing' ? Math.max(0, Math.ceil(ROUND_S - (performance.now() - roundStart) / 1000)) : 0,
+      game: { id: game.id, icon: game.icon, title: game.title },
+      games: GAMES.map(function (g) { return { id: g.id, icon: g.icon, title: g.title }; }),
+      time: phase === 'playing' ? Math.max(0, Math.ceil(game.duration - (performance.now() - roundStart) / 1000)) : 0,
       scores: (phase === 'playing' || phase === 'result') ? players.slice(0, nPlayers).map(function (p) { return p.score; }) : []
     };
     var key = JSON.stringify(msg);
@@ -175,8 +182,7 @@
   }
 
   function centerX(pts) {
-    var a = pts[11], b = pts[12];
-    return ((a.x + b.x) / 2) / W;
+    return ((pts[11].x + pts[12].x) / 2) / W;
   }
 
   function applyPoses() {
@@ -209,101 +215,150 @@
       if (!pts) { pl.hands.forEach(function (h) { h.fresh = false; }); return; }
       pl.seen = now;
       pl.cx = centerX(pts);
+      // Schulterbreite = Maßstab für die Körpergröße (geglättet)
+      if (pts[11].v > 0.4 && pts[12].v > 0.4) {
+        var sw = Math.max(H * 0.05, Math.hypot(pts[11].x - pts[12].x, pts[11].y - pts[12].y));
+        pl.sw = pl.sw ? pl.sw + (sw - pl.sw) * 0.3 : sw;
+      }
       setHand(pl.hands[0], palm(pts, 15, 17, 19));
       setHand(pl.hands[1], palm(pts, 16, 18, 20));
-      // Beide Hände über dem Kopf?
-      var up = pts[15].v > 0.5 && pts[16].v > 0.5 && pts[0].v > 0.3 &&
-        pts[15].y < pts[0].y && pts[16].y < pts[0].y;
-      if (up) { if (!pl.upSince) pl.upSince = now; }
-      else pl.upSince = 0;
     });
   }
 
   function setHand(h, p) {
     if (!p) { h.fresh = false; return; }
-    if (!h.on) { h.x = h.px = p.x; h.y = h.py = p.y; }
+    if (!h.on) { h.x = h.px = p.x; h.y = h.py = p.y; h.trail = []; }
     h.tx = p.x; h.ty = p.y;
     h.on = true;
     h.fresh = true;
   }
 
-  function updateHands(now) {
+  function updateHands(now, dt) {
     var poseAlive = now - pose.at < POSE_TIMEOUT_MS;
     players.forEach(function (pl) {
       pl.hands.forEach(function (h) {
         h.px = h.x; h.py = h.y;
-        if (!poseAlive || !h.fresh || now - pl.seen > POSE_TIMEOUT_MS) { h.on = false; return; }
+        if (!poseAlive || !h.fresh || now - pl.seen > POSE_TIMEOUT_MS) { h.on = false; h.speed = 0; h.trail = []; return; }
         // weich nachziehen: Punkte kommen ~25×/s, gezeichnet wird ~60×/s
         h.x += (h.tx - h.x) * 0.55;
         h.y += (h.ty - h.y) * 0.55;
       });
-      if (!poseAlive || now - pl.seen > POSE_TIMEOUT_MS) { pl.pts = null; pl.upSince = 0; }
+      if (!poseAlive || now - pl.seen > POSE_TIMEOUT_MS) pl.pts = null;
     });
     if (demo) {
       var h = players[0].hands[0];
       h.px = h.x; h.py = h.y;
       h.on = now - mouse.at < 3000 && mouse.x >= 0;
-      if (h.on) { h.x = mouse.x; h.y = mouse.y; players[0].seen = now; }
+      if (h.on) { h.x = mouse.x; h.y = mouse.y; players[0].seen = now; players[0].sw = H * 0.12; }
     }
+    players.forEach(function (pl) {
+      pl.hands.forEach(function (h) {
+        if (!h.on) return;
+        var v = Math.hypot(h.x - h.px, h.y - h.py) / Math.max(dt, 0.001);
+        h.speed += (v - h.speed) * 0.5;
+        h.trail.push({ x: h.x, y: h.y, t: now });
+        while (h.trail.length && now - h.trail[0].t > 160) h.trail.shift();
+      });
+      detectClap(pl, now);
+    });
+  }
+
+  // Klatschen: Hände waren auseinander und kommen schnell zusammen
+  function detectClap(pl, now) {
+    var a = pl.hands[0], b = pl.hands[1];
+    if (!a.on || !b.on || !pl.sw) return;
+    var d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (d > pl.sw * 1.3) pl.apart = true;
+    else if (pl.apart && d < pl.sw * 0.55) {
+      pl.apart = false;
+      onClap(pl, (a.x + b.x) / 2, (a.y + b.y) / 2);
+    }
+  }
+
+  function onClap(pl, x, y) {
+    if (phase === 'playing' && pl.i < nPlayers && game.onClap) game.onClap(pl, x, y, api);
   }
 
   function visiblePlayers(now) {
     return players.filter(function (pl) { return now - pl.seen < POSE_TIMEOUT_MS; }).length;
   }
 
-  /* ================================================================ Ablauf */
-  function setPhase(p) {
-    phase = p;
-    phaseAt = performance.now();
-    renderPanel();
-    sendState(true);
-  }
-
-  function tryStart() {
-    if (phase !== 'ready' && !(phase === 'result' && performance.now() - phaseAt > 2500)) return;
-    var now = performance.now();
-    nPlayers = Math.max(1, Math.min(2, visiblePlayers(now)));
-    players.forEach(function (pl) { pl.score = 0; pl.combo = 0; pl.upSince = 0; });
-    bubbles = []; particles = []; floaters = [];
-    newBest = false;
-    lastSecond = -1;
-    setPhase('countdown');
-  }
-
-  function startRound() {
-    roundStart = performance.now();
-    lastSecond = -1;
-    spawnAcc = 0.5;
-    setPhase('playing');
-  }
-
-  function endRound() {
-    var top = Math.max.apply(null, players.slice(0, nPlayers).map(function (p) { return p.score; }));
-    if (top > best) { best = top; newBest = true; localStorage.setItem('camgame-best-bubbles', String(best)); }
-    bubbles.forEach(function (b) { burst(b.x, b.y, b.r, colorOf(b), 6); });
-    bubbles = [];
-    Sound.fanfare();
-    setPhase('result');
-  }
-
-  /* ================================================================ Blasen */
-  function spawnBubble(progress) {
-    var roll = Math.random();
-    var type = 'normal';
-    if (roll < 0.06) type = 'gold';
-    else if (roll < 0.06 + (progress > 0.08 ? 0.11 : 0)) type = 'bomb';
-    else if (roll < 0.45) type = 'small';
-    var r = type === 'small' ? H * rand(0.035, 0.045) : type === 'gold' ? H * 0.05 : type === 'bomb' ? H * 0.058 : H * rand(0.06, 0.085);
-    var speed = H * rand(0.15, 0.23) * (1 + progress * 0.9) * (type === 'gold' ? 1.45 : 1);
-    bubbles.push({
-      type: type, r: r, bx: rand(W * 0.07, W * 0.93), x: 0, y: H + r, vy: speed,
-      wob: rand(0.7, 1.6), ph: rand(0, 6.28), amp: W * rand(0.008, 0.025), hue: rand(0, 360), t: 0
-    });
-  }
-
-  function colorOf(b) {
-    return b.type === 'gold' ? '#ffd166' : b.type === 'bomb' ? '#ff4040' : 'hsl(' + b.hue + ',90%,70%)';
-  }
+  /* ================================================================ Schnittstelle für die Spiele */
+  var api = {
+    W: 0, H: 0, now: 0, elapsed: 0, progress: 0, players: [], demo: demo, handR: 0,
+    rand: rand,
+    Sound: Sound,
+    segDist: segDist,
+    // Punkte vergeben (mit Anzeige). opt.combo: schnelle Treffer geben Bonus, opt.silent: ohne Anzeige
+    score: function (pl, pts, x, y, opt) {
+      opt = opt || {};
+      var now = performance.now();
+      if (opt.combo && pts > 0) {
+        pl.combo = now - pl.lastPop < 1000 ? pl.combo + 1 : 1;
+        pl.lastPop = now;
+        pts += Math.min(pl.combo - 1, 5) * 2;
+      } else if (pts < 0) pl.combo = 0;
+      pl.score = Math.max(0, pl.score + pts);
+      if (!opt.silent) {
+        floaters.push({
+          x: x, y: y, life: 1, size: opt.size || 0.05,
+          color: pts < 0 ? '#ff5d5d' : (nPlayers > 1 ? pl.color : '#fff'),
+          text: opt.text || ((pts > 0 ? '+' : '') + pts + (opt.combo && pl.combo >= 3 && pts > 0 ? '  ×' + pl.combo : ''))
+        });
+      }
+      return pts;
+    },
+    text: function (x, y, text, color, size) {
+      floaters.push({ x: x, y: y, life: 1, text: text, color: color || '#fff', size: size || 0.05 });
+    },
+    burst: burst,
+    shake: function (v) { shakeT = Math.max(shakeT, v); },
+    flash: function (v, rgb) { flashT = Math.max(flashT, v); flashColor = rgb || '255,40,40'; },
+    // Kopf als Kreis (oder null)
+    head: function (pl) {
+      if (demo && pl.i === 0) return mouse.x >= 0 ? { x: mouse.x, y: mouse.y, r: H * 0.05 } : null;
+      var p = pl.pts;
+      if (!p || p[0].v < 0.4) return null;
+      return { x: p[0].x, y: p[0].y - (pl.sw || H * 0.1) * 0.15, r: (pl.sw || H * 0.1) * 0.6 };
+    },
+    // Rumpf als Rechteck (oder null)
+    torso: function (pl) {
+      var p = pl.pts;
+      if (!p || p[11].v < 0.4 || p[12].v < 0.4) return null;
+      var sw = pl.sw || H * 0.1;
+      var hipsOk = p[23].v > 0.4 && p[24].v > 0.4;
+      var x1 = Math.min(p[11].x, p[12].x), x2 = Math.max(p[11].x, p[12].x);
+      var y1 = Math.min(p[11].y, p[12].y);
+      var y2 = hipsOk ? Math.max(p[23].y, p[24].y) : y1 + sw * 1.6;
+      return { x1: x1, x2: x2, y1: y1, y2: Math.min(y2, H) };
+    },
+    // Trifft ein Kreis (x, y, r) Kopf oder Rumpf?
+    hitsBody: function (pl, x, y, r) {
+      var hd = api.head(pl);
+      if (hd && Math.hypot(hd.x - x, hd.y - y) < hd.r + r) return true;
+      var t = api.torso(pl);
+      if (!t) return false;
+      var cx = Math.max(t.x1, Math.min(x, t.x2)), cy = Math.max(t.y1, Math.min(y, t.y2));
+      return Math.hypot(cx - x, cy - y) < r;
+    },
+    // Trifft eine Hand des Spielers den Kreis? → Hand oder null
+    handHit: function (pl, x, y, r) {
+      for (var k = 0; k < 2; k++) {
+        var h = pl.hands[k];
+        if (h.on && segDist(x, y, h.px, h.py, h.x, h.y) < r + api.handR) return h;
+      }
+      return null;
+    },
+    // Schultermitte + Schulterbreite (Maßstab) oder null
+    anchor: function (pl) {
+      var p = pl.pts;
+      if (!p || p[11].v < 0.4 || p[12].v < 0.4) return null;
+      return { x: (p[11].x + p[12].x) / 2, y: (p[11].y + p[12].y) / 2, sw: pl.sw || H * 0.1 };
+    },
+    emoji: drawEmoji,
+    emojiCanvas: emojiCanvas,
+    end: function () { if (phase === 'playing') endRound(); }
+  };
 
   function segDist(cx, cy, ax, ay, bx, by) {
     var dx = bx - ax, dy = by - ay;
@@ -313,70 +368,92 @@
     return Math.sqrt(x * x + y * y);
   }
 
-  function updateGame(dt, now) {
-    var elapsed = (now - roundStart) / 1000;
-    var progress = Math.min(1, elapsed / ROUND_S);
-    var left = Math.ceil(ROUND_S - elapsed);
-    if (left !== lastSecond) {
-      lastSecond = left;
-      if (left <= 5 && left > 0) Sound.tick();
-      sendState();
+  // Emojis einmal in ein kleines Canvas malen und danach nur noch kopieren (schneller auf TVs)
+  var emojiCache = {};
+  function emojiCanvas(ch, size) {
+    var s = Math.max(8, Math.round(size / 8) * 8);
+    var key = ch + '|' + s;
+    var c = emojiCache[key];
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = c.height = Math.ceil(s * 1.3);
+      var g = c.getContext('2d');
+      g.font = s + 'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(ch, c.width / 2, c.height / 2 + s * 0.06);
+      emojiCache[key] = c;
     }
-    if (elapsed >= ROUND_S) return endRound();
-
-    // mehr Blasen mit der Zeit; zu zweit etwas mehr
-    var rate = (1.3 + progress * 2.2) * (nPlayers === 2 ? 1.5 : 1);
-    spawnAcc += dt * rate;
-    while (spawnAcc >= 1) { spawnAcc -= 1; spawnBubble(progress); }
-
-    var handR = H * 0.035;
-    for (var i = bubbles.length - 1; i >= 0; i--) {
-      var b = bubbles[i];
-      b.t += dt;
-      b.y -= b.vy * dt;
-      b.x = b.bx + Math.sin(b.t * b.wob * 2 + b.ph) * b.amp;
-      if (b.y < -b.r) { bubbles.splice(i, 1); continue; }
-      if (b.y > H - b.r * 0.2) continue; // erst treffbar, wenn sichtbar
-      var hit = null;
-      for (var p = 0; p < nPlayers && !hit; p++) {
-        var pl = players[p];
-        for (var k = 0; k < 2; k++) {
-          var h = pl.hands[k];
-          if (!h.on) continue;
-          if (segDist(b.x, b.y, h.px, h.py, h.x, h.y) < b.r + handR) { hit = pl; break; }
-        }
-      }
-      if (hit) { pop(b, hit, now); bubbles.splice(i, 1); }
-    }
+    return c;
+  }
+  function drawEmoji(g, ch, x, y, size, rot, alpha, flip) {
+    var c = emojiCanvas(ch, size);
+    var d = c.width * (size / Math.max(8, Math.round(size / 8) * 8));
+    g.save();
+    g.translate(x, y);
+    if (rot) g.rotate(rot);
+    if (flip) g.scale(-1, 1);
+    if (alpha != null) g.globalAlpha = alpha;
+    g.drawImage(c, -d / 2, -d / 2, d, d);
+    g.restore();
   }
 
-  function pop(b, pl, now) {
-    var pts;
-    if (b.type === 'bomb') {
-      pts = -30;
-      pl.combo = 0;
-      shake = 0.45; flash = 0.5;
-      Sound.bomb();
-      burst(b.x, b.y, b.r, '#ff6b35', 26);
-    } else {
-      pl.combo = now - pl.lastPop < 900 ? pl.combo + 1 : 1;
-      pl.lastPop = now;
-      pts = b.type === 'gold' ? 50 : b.type === 'small' ? 20 : 10;
-      pts += Math.min(pl.combo - 1, 5) * 2;   // Combo-Bonus
-      if (b.type === 'gold') Sound.gold(); else Sound.pop(1 - b.r / (H * 0.09));
-      burst(b.x, b.y, b.r, colorOf(b), b.type === 'gold' ? 22 : 12);
-    }
-    pl.score = Math.max(0, pl.score + pts);
-    floaters.push({
-      x: b.x, y: b.y, life: 1, color: pts < 0 ? '#ff5d5d' : (nPlayers > 1 ? PLAYER[pl.i].color : '#fff'),
-      text: (pts > 0 ? '+' : '') + pts + (pl.combo >= 3 && pts > 0 ? '  ×' + pl.combo : '')
-    });
-    updateHud(true);
+  /* ================================================================ Ablauf */
+  function setPhase(p) {
+    phase = p;
+    phaseAt = performance.now();
+    cards = [];
+    renderPanel();
+    sendState(true);
   }
 
-  function burst(x, y, r, color, n) {
+  function toMenu() {
+    if (phase === 'connecting' || phase === 'error') return;
+    if (phase === 'playing' && game.end) game.end(api);
+    setPhase(cam || demo ? 'menu' : 'waiting');
+  }
+
+  function startGame(g) {
+    if (!g || (phase !== 'menu' && phase !== 'result')) return;
+    game = g;
+    var now = performance.now();
+    nPlayers = Math.max(1, Math.min(2, visiblePlayers(now)));
+    players.forEach(function (pl) { pl.score = 0; pl.combo = 0; pl.lastPop = 0; });
+    particles = []; floaters = [];
+    newBest = false;
+    lastSecond = -1;
+    syncApi(now);
+    game.start(api);
+    setPhase('countdown');
+  }
+
+  function startRound() {
+    roundStart = performance.now();
+    lastSecond = -1;
+    setPhase('playing');
+  }
+
+  function endRound() {
+    var top = Math.max.apply(null, players.slice(0, nPlayers).map(function (p) { return p.score; }));
+    if (top > bestOf(game.id)) { newBest = true; localStorage.setItem('camgame-best-' + game.id, String(top)); }
+    if (game.end) game.end(api);
+    Sound.fanfare();
+    setPhase('result');
+  }
+
+  function syncApi(now) {
+    api.W = W; api.H = H; api.now = now;
+    api.handR = H * 0.035;
+    api.players = players.slice(0, nPlayers);
+    api.nPlayers = nPlayers;
+    api.elapsed = phase === 'playing' ? (now - roundStart) / 1000 : 0;
+    api.progress = Math.min(1, api.elapsed / game.duration);
+  }
+
+  /* ================================================================ Effekte */
+  function burst(x, y, r, color, n, power) {
     for (var i = 0; i < n; i++) {
-      var a = Math.random() * Math.PI * 2, s = rand(0.3, 1) * H * 0.5;
+      var a = Math.random() * Math.PI * 2, s = rand(0.3, 1) * H * 0.5 * (power || 1);
       particles.push({ x: x + Math.cos(a) * r * 0.6, y: y + Math.sin(a) * r * 0.6, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, size: rand(3, 8) * H / 720, color: color });
     }
   }
@@ -395,17 +472,108 @@
       f.y -= H * 0.12 * dt;
       if (f.life <= 0) floaters.splice(j, 1);
     }
-    shake = Math.max(0, shake - dt);
-    flash = Math.max(0, flash - dt * 1.5);
+    shakeT = Math.max(0, shakeT - dt);
+    flashT = Math.max(0, flashT - dt * 1.5);
+  }
+
+  /* ================================================================ Auswahl-Karten (per Hand) */
+  function layoutCards() {
+    cards = [];
+    if (phase === 'menu') {
+      // Karten links und rechts am Rand: Die Spieler stehen in der Mitte und greifen zur Seite
+      var half = Math.ceil(GAMES.length / 2);
+      var cw = W * 0.19, gy = H * 0.025;
+      var ch = Math.min(H * 0.2, (H * 0.8 - (half - 1) * gy) / half);
+      GAMES.forEach(function (g, i) {
+        var right = i >= half, r = right ? i - half : i;
+        cards.push({ x: right ? W * 0.975 - cw : W * 0.025, y: H * 0.04 + r * (ch + gy), w: cw, h: ch, icon: g.icon, title: g.title, sub: bestOf(g.id) ? '🏆 ' + bestOf(g.id) : '', dwell: 0, act: (function (gg) { return function () { startGame(gg); }; })(g) });
+      });
+    } else if (phase === 'result') {
+      var w = W * 0.2, h = H * 0.16;
+      cards.push({ x: W * 0.05, y: H * 0.06, w: w, h: h, icon: '🔁', title: 'Nochmal', sub: '', dwell: 0, act: function () { startGame(game); } });
+      cards.push({ x: W * 0.95 - w, y: H * 0.06, w: w, h: h, icon: '🏠', title: 'Andere Spiele', sub: '', dwell: 0, act: toMenu });
+    }
+    keySel = Math.min(keySel, Math.max(0, cards.length - 1));
+  }
+
+  function updateCards(dt, now) {
+    if (!cards.length) layoutCards();
+    var armed = phase === 'menu' ? now - phaseAt > 800 : now - phaseAt > 2500;
+    var picked = null;
+    cards.forEach(function (c) {
+      var inside = false;
+      if (armed) {
+        players.forEach(function (pl) {
+          pl.hands.forEach(function (h) {
+            if (h.on && h.x > c.x && h.x < c.x + c.w && h.y > c.y && h.y < c.y + c.h) inside = true;
+          });
+        });
+      }
+      if (inside) {
+        if (c.dwell === 0) Sound.tick();
+        c.dwell += dt;
+      } else c.dwell = Math.max(0, c.dwell - dt * 2);
+      if (c.dwell >= DWELL_S && !picked) picked = c;
+    });
+    if (picked) { Sound.join(); picked.act(); }
+  }
+
+  function roundRect(g, x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r);
+    g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  }
+
+  function drawCards() {
+    cards.forEach(function (c, i) {
+      var p = Math.min(1, c.dwell / DWELL_S);
+      var sel = i === keySel && keyUsed;
+      ctx.save();
+      roundRect(ctx, c.x, c.y, c.w, c.h, H * 0.025);
+      ctx.fillStyle = 'rgba(20,12,50,0.72)';
+      ctx.fill();
+      if (p > 0) {
+        ctx.save();
+        ctx.clip();
+        ctx.fillStyle = 'rgba(255,209,102,0.35)';
+        ctx.fillRect(c.x, c.y + c.h * (1 - p), c.w, c.h * p);
+        ctx.restore();
+      }
+      ctx.lineWidth = H * (p > 0 || sel ? 0.007 : 0.004);
+      ctx.strokeStyle = p > 0 || sel ? '#ffd166' : 'rgba(255,255,255,0.35)';
+      roundRect(ctx, c.x, c.y, c.w, c.h, H * 0.025);
+      ctx.stroke();
+      var s = c.h * 0.36;
+      drawEmoji(ctx, c.icon, c.x + c.w / 2, c.y + c.h * 0.34, s);
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '800 ' + Math.round(c.h * 0.15) + 'px Nunito, system-ui, sans-serif';
+      ctx.fillText(c.title, c.x + c.w / 2, c.y + c.h * 0.7, c.w * 0.92);
+      if (c.sub) {
+        ctx.fillStyle = 'rgba(255,255,255,0.6)';
+        ctx.font = '700 ' + Math.round(c.h * 0.1) + 'px Nunito, system-ui, sans-serif';
+        ctx.fillText(c.sub, c.x + c.w / 2, c.y + c.h * 0.87);
+      }
+      ctx.restore();
+    });
   }
 
   /* ================================================================ Zeichnen */
+  var BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
+
   function draw(now) {
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    if (shake > 0) ctx.translate(rand(-1, 1) * shake * 30, rand(-1, 1) * shake * 30);
+    if (shakeT > 0) ctx.translate(rand(-1, 1) * shakeT * 30, rand(-1, 1) * shakeT * 30);
 
-    bubbles.forEach(drawBubble);
+    var playing = phase === 'playing' || phase === 'countdown';
+    if (playing && game.draw) game.draw(ctx, api);
+    if (phase === 'menu' || phase === 'result') drawCards();
 
     particles.forEach(function (p) {
       ctx.globalAlpha = Math.max(0, p.life);
@@ -414,21 +582,21 @@
     });
     ctx.globalAlpha = 1;
 
-    var showBodies = phase === 'ready' || phase === 'countdown' || phase === 'playing' || phase === 'result';
-    if (showBodies) {
+    if (phase === 'menu' || playing || phase === 'result') {
       players.forEach(function (pl, i) {
         if (phase === 'playing' && i >= nPlayers) return;
-        if (pl.pts && (phase !== 'playing' || !cam || !cam.hasVideo)) drawSkeleton(pl);
-        drawHands(pl, now);
-        if ((phase === 'ready' || phase === 'result') && pl.upSince && pl.pts) drawHandsUp(pl, now);
+        if (pl.pts && (!playing || !cam || !cam.hasVideo)) drawSkeleton(pl);
+        if (playing && game.trails) drawTrails(pl);
+        drawHands(pl);
       });
     }
+    if (playing && game.drawOver) game.drawOver(ctx, api);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     floaters.forEach(function (f) {
       ctx.globalAlpha = Math.min(1, f.life * 1.5);
-      ctx.font = '900 ' + Math.round(H * 0.05) + 'px Nunito, system-ui, sans-serif';
+      ctx.font = '900 ' + Math.round(H * f.size) + 'px Nunito, system-ui, sans-serif';
       ctx.lineWidth = H * 0.008;
       ctx.strokeStyle = 'rgba(0,0,0,0.6)';
       ctx.strokeText(f.text, f.x, f.y);
@@ -438,78 +606,31 @@
     ctx.globalAlpha = 1;
 
     if (phase === 'countdown') {
-      var n = 3 - Math.floor((now - phaseAt) / 1000);
-      var frac = ((now - phaseAt) % 1000) / 1000;
-      ctx.globalAlpha = 1 - frac * 0.6;
-      ctx.font = '900 ' + Math.round(H * (0.3 + frac * 0.1)) + 'px Nunito, system-ui, sans-serif';
-      ctx.lineWidth = H * 0.015;
-      ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-      ctx.strokeText(n > 0 ? n : 'LOS!', W / 2, H / 2);
-      ctx.fillStyle = '#ffd166';
-      ctx.fillText(n > 0 ? n : 'LOS!', W / 2, H / 2);
-      ctx.globalAlpha = 1;
+      var t = now - phaseAt - (COUNTDOWN_MS - 3000);
+      if (t >= 0) {
+        var n = 3 - Math.floor(t / 1000);
+        var frac = (t % 1000) / 1000;
+        ctx.globalAlpha = 1 - frac * 0.6;
+        ctx.font = '900 ' + Math.round(H * (0.3 + frac * 0.1)) + 'px Nunito, system-ui, sans-serif';
+        ctx.lineWidth = H * 0.015;
+        ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+        ctx.strokeText(n > 0 ? n : 'LOS!', W / 2, H * 0.45);
+        ctx.fillStyle = '#ffd166';
+        ctx.fillText(n > 0 ? n : 'LOS!', W / 2, H * 0.45);
+        ctx.globalAlpha = 1;
+      }
     }
 
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    if (flash > 0) {
-      ctx.fillStyle = 'rgba(255,40,40,' + (flash * 0.5) + ')';
+    if (flashT > 0) {
+      ctx.fillStyle = 'rgba(' + flashColor + ',' + (flashT * 0.5) + ')';
       ctx.fillRect(0, 0, W, H);
     }
   }
 
-  function drawBubble(b) {
-    var x = b.x, y = b.y, r = b.r;
-    if (b.type === 'bomb') {
-      var g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
-      g.addColorStop(0, '#666'); g.addColorStop(1, '#111');
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#ff4040'; ctx.lineWidth = r * 0.12;
-      ctx.stroke();
-      // Zündschnur mit Funken
-      ctx.strokeStyle = '#c9a26b'; ctx.lineWidth = r * 0.1;
-      ctx.beginPath(); ctx.moveTo(x + r * 0.5, y - r * 0.75); ctx.quadraticCurveTo(x + r * 0.9, y - r * 1.3, x + r * 0.6, y - r * 1.45); ctx.stroke();
-      ctx.fillStyle = Math.random() < 0.5 ? '#ffd166' : '#ff6b35';
-      ctx.beginPath(); ctx.arc(x + r * 0.6, y - r * 1.45, r * rand(0.12, 0.22), 0, Math.PI * 2); ctx.fill();
-      ctx.font = '900 ' + Math.round(r * 0.9) + 'px Nunito, system-ui, sans-serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ff4040';
-      ctx.fillText('✕', x, y + r * 0.05);
-      return;
-    }
-    var gold = b.type === 'gold';
-    var g2 = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.05, x, y, r);
-    if (gold) {
-      g2.addColorStop(0, 'rgba(255,255,230,0.95)');
-      g2.addColorStop(0.5, 'rgba(255,209,102,0.75)');
-      g2.addColorStop(1, 'rgba(230,150,20,0.9)');
-    } else {
-      g2.addColorStop(0, 'rgba(255,255,255,0.55)');
-      g2.addColorStop(0.6, 'hsla(' + b.hue + ',90%,75%,0.18)');
-      g2.addColorStop(0.92, 'hsla(' + ((b.hue + 60) % 360) + ',95%,70%,0.55)');
-      g2.addColorStop(1, 'hsla(' + ((b.hue + 120) % 360) + ',95%,80%,0.8)');
-    }
-    ctx.fillStyle = g2;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = gold ? '#fff3c4' : 'rgba(255,255,255,0.7)';
-    ctx.lineWidth = Math.max(2, r * 0.05);
-    ctx.stroke();
-    // Glanzpunkt
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.beginPath(); ctx.ellipse(x - r * 0.38, y - r * 0.42, r * 0.2, r * 0.11, -0.7, 0, Math.PI * 2); ctx.fill();
-    if (gold) {
-      ctx.font = '900 ' + Math.round(r * 0.75) + 'px Nunito, system-ui, sans-serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#a66a00';
-      ctx.fillText('★', x, y + r * 0.05);
-    }
-  }
-
-  var BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
-
   function drawSkeleton(pl) {
     var pts = pl.pts;
-    ctx.strokeStyle = PLAYER[pl.i].glow;
+    ctx.strokeStyle = pl.glow;
     ctx.lineWidth = H * 0.012;
     ctx.lineCap = 'round';
     BONES.forEach(function (b) {
@@ -518,35 +639,38 @@
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(z.x, z.y); ctx.stroke();
     });
     if (pts[0].v > 0.4) {
-      ctx.fillStyle = PLAYER[pl.i].glow;
+      ctx.fillStyle = pl.glow;
       ctx.beginPath(); ctx.arc(pts[0].x, pts[0].y, H * 0.045, 0, Math.PI * 2); ctx.fill();
     }
   }
 
-  function drawHands(pl, now) {
-    var c = PLAYER[pl.i];
+  function drawTrails(pl) {
+    pl.hands.forEach(function (h) {
+      if (!h.on || h.trail.length < 2 || h.speed < H * 0.8) return;
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+      ctx.lineCap = 'round';
+      for (var i = 1; i < h.trail.length; i++) {
+        ctx.lineWidth = H * 0.02 * (i / h.trail.length);
+        ctx.beginPath();
+        ctx.moveTo(h.trail[i - 1].x, h.trail[i - 1].y);
+        ctx.lineTo(h.trail[i].x, h.trail[i].y);
+        ctx.stroke();
+      }
+    });
+  }
+
+  function drawHands(pl) {
     var R = H * 0.035;
     pl.hands.forEach(function (h) {
       if (!h.on) return;
-      ctx.fillStyle = c.glow;
+      ctx.fillStyle = pl.glow;
       ctx.beginPath(); ctx.arc(h.x, h.y, R * 1.5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = c.color;
+      ctx.fillStyle = pl.color;
       ctx.beginPath(); ctx.arc(h.x, h.y, R * 0.75, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = R * 0.18;
       ctx.beginPath(); ctx.arc(h.x, h.y, R, 0, Math.PI * 2); ctx.stroke();
     });
-  }
-
-  function drawHandsUp(pl, now) {
-    var head = pl.pts[0];
-    var p = Math.min(1, (now - pl.upSince) / HANDS_UP_MS);
-    var R = H * 0.09;
-    ctx.lineWidth = H * 0.014;
-    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-    ctx.beginPath(); ctx.arc(head.x, head.y, R, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = '#ffd166';
-    ctx.beginPath(); ctx.arc(head.x, head.y, R, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2); ctx.stroke();
   }
 
   /* ================================================================ HTML-Oberfläche */
@@ -555,10 +679,10 @@
     var now = performance.now();
     var html = '';
     if (phase === 'playing' || phase === 'countdown') {
-      var left = phase === 'playing' ? Math.max(0, Math.ceil(ROUND_S - (now - roundStart) / 1000)) : ROUND_S;
-      html = '<div class="score p0">' + (nPlayers > 1 ? PLAYER[0].emoji + ' ' : '🫧 ') + players[0].score + '</div>' +
+      var left = phase === 'playing' ? Math.max(0, Math.ceil(game.duration - (now - roundStart) / 1000)) : game.duration;
+      html = '<div class="score p0">' + (nPlayers > 1 ? PLAYER[0].emoji + ' ' : game.icon + ' ') + players[0].score + '</div>' +
         '<div class="timer' + (left <= 10 ? ' hurry' : '') + '">' + left + '</div>' +
-        (nPlayers > 1 ? '<div class="score p1">' + PLAYER[1].emoji + ' ' + players[1].score + '</div>' : '<div class="score ghost">🏆 ' + best + '</div>');
+        (nPlayers > 1 ? '<div class="score p1">' + PLAYER[1].emoji + ' ' + players[1].score + '</div>' : '<div class="score ghost">🏆 ' + bestOf(game.id) + '</div>');
     }
     if (!force && html === hudKey) return;
     hudKey = html;
@@ -566,7 +690,7 @@
   }
 
   function renderPanel() {
-    stage.classList.toggle('dim', phase === 'waiting' || phase === 'connecting' || phase === 'result');
+    stage.classList.toggle('dim', phase === 'waiting' || phase === 'connecting');
     var h = '';
     if (phase === 'connecting') {
       h = '<div class="card"><div class="big-emoji spin">📡</div><h2>Raum wird geöffnet …</h2></div>';
@@ -585,31 +709,33 @@
         '</div></div>' +
         '<p class="muted">Handy quer unter oder neben den Fernseher stellen, Rückkamera zu euch. 2–3 m Abstand.</p>' +
         '</div>';
-    } else if (phase === 'ready') {
-      h = '<div class="banner">' +
-        '<h1>🫧 <span class="logo">Seifenblasen-Jagd</span></h1>' +
-        '<p id="readyHint"></p>' +
-        '</div>';
+    } else if (phase === 'menu') {
+      h = '<div class="banner"><p id="menuHint"></p></div>';
+    } else if (phase === 'countdown') {
+      h = '<div class="banner howto">' +
+        '<h1>' + game.icon + ' <span class="logo">' + esc(game.title) + '</span></h1>' +
+        '<p>' + game.howto + '</p></div>';
     } else if (phase === 'result') {
       var ps = players.slice(0, nPlayers);
       var title, sub = '';
       if (nPlayers === 1) {
         title = ps[0].score + ' Punkte';
-        sub = newBest ? '🏆 Neuer Rekord!' : 'Rekord: ' + best;
+        sub = newBest ? '🏆 Neuer Rekord!' : 'Rekord: ' + bestOf(game.id);
       } else if (ps[0].score === ps[1].score) {
         title = 'Unentschieden!';
       } else {
         var w = ps[0].score > ps[1].score ? 0 : 1;
         title = PLAYER[w].emoji + ' ' + PLAYER[w].name + ' gewinnt!';
-        if (newBest) sub = '🏆 Neuer Rekord: ' + best;
+        if (newBest) sub = '🏆 Neuer Rekord: ' + bestOf(game.id);
       }
-      h = '<div class="card">' +
-        '<div class="big-emoji">🏁</div><h1>' + esc(title) + '</h1>' +
+      h = '<div class="card result">' +
+        '<div class="muted">' + game.icon + ' ' + esc(game.title) + '</div>' +
+        '<h1>' + esc(title) + '</h1>' +
         (nPlayers > 1 ? '<div class="duel">' + ps.map(function (p, i) {
           return '<div class="duel-p" style="--c:' + PLAYER[i].color + '"><b>' + p.score + '</b><span>' + PLAYER[i].name + '</span></div>';
         }).join('') + '</div>' : '') +
         (sub ? '<p class="gold">' + esc(sub) + '</p>' : '') +
-        '<p class="muted">✋ Beide Hände hoch für die nächste Runde</p>' +
+        '<p class="muted">✋ Hand auf „Nochmal“ oder „Andere Spiele“ halten</p>' +
         '</div>';
     }
     panel.innerHTML = h;
@@ -618,15 +744,15 @@
   }
 
   var hintKey = '';
-  function updateReadyHint(now) {
-    var el = document.getElementById('readyHint');
+  function updateMenuHint(now) {
+    var el = document.getElementById('menuHint');
     if (!el) return;
     var n = visiblePlayers(now);
-    var txt = demo ? '🖱️ Demo: Die Maus ist deine Hand. Klicken oder Enter zum Starten.' :
+    var txt = demo ? '🖱️ Demo: Die Maus ist deine Hand, Klick = Klatschen. Maus auf ein Spiel halten oder anklicken.' :
       !cam ? '' :
       now - pose.at > 2000 ? '🧠 Warte auf die Körpererkennung vom Handy …' :
       n === 0 ? '🚶 Stellt euch vor die Kamera, bis eure Hände leuchten' :
-      '✋ <b>Beide Hände hoch</b> zum Starten · ' + (n === 1 ? '1 Spieler' : '2 Spieler – Blau gegen Pink');
+      '✋ <b>Hand auf ein Spiel halten</b> zum Starten · ' + (n === 1 ? '1 Spieler' : '2 Spieler – Blau gegen Pink');
     if (txt === hintKey) return;
     hintKey = txt;
     el.innerHTML = txt;
@@ -646,21 +772,27 @@
     requestAnimationFrame(frame);
     var dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    updateHands(now);
+    updateHands(now, dt);
+    syncApi(now);
 
-    if (phase === 'ready' || (phase === 'result' && now - phaseAt > 2500)) {
-      for (var i = 0; i < 2; i++) {
-        if (players[i].upSince && now - players[i].upSince > HANDS_UP_MS) { tryStart(); break; }
-      }
-    }
-    if (phase === 'ready') updateReadyHint(now);
+    if (phase === 'menu' || phase === 'result') updateCards(dt, now);
+    if (phase === 'menu') updateMenuHint(now);
     if (phase === 'countdown') {
-      var sec = Math.floor((now - phaseAt) / 1000);
-      if (sec !== lastSecond) { lastSecond = sec; Sound.beep(sec >= 3); }
-      if (now - phaseAt >= 3600) startRound();
+      var sec = Math.floor((now - phaseAt - (COUNTDOWN_MS - 3000)) / 1000);
+      if (sec >= 0 && sec !== lastSecond) { lastSecond = sec; Sound.beep(sec >= 3); }
+      if (now - phaseAt >= COUNTDOWN_MS) startRound();
     }
-    if (phase === 'playing') updateGame(dt, now);
-    if (phase === 'result' && now - phaseAt > RESULT_MS) setPhase(cam || demo ? 'ready' : 'waiting');
+    if (phase === 'playing') {
+      var left = Math.ceil(game.duration - api.elapsed);
+      if (left !== lastSecond) {
+        lastSecond = left;
+        if (left <= 5 && left > 0) Sound.tick();
+        sendState();
+      }
+      if (api.elapsed >= game.duration) endRound();
+      else game.update(dt, api);
+    }
+    if (phase === 'result' && now - phaseAt > RESULT_MS) toMenu();
     updateFx(dt);
     if (phase === 'playing') updateHud();
     draw(now);
@@ -673,34 +805,54 @@
     canvas.height = Math.round(H * DPR);
     canvas.style.width = W + 'px';
     canvas.style.height = H + 'px';
+    cards = [];
   }
   window.addEventListener('resize', resize);
 
   /* ================================================================ Tastatur / Fernbedienung */
+  var keyUsed = false;
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' || e.key === ' ') {
+    var k = e.key;
+    if ((phase === 'menu' || phase === 'result') && cards.length && /^Arrow/.test(k)) {
+      keyUsed = true;
+      // Menü: linke Spalte 0..half-1, rechte Spalte half..; Ergebnis: zwei Karten nebeneinander
+      var half = phase === 'menu' ? Math.ceil(cards.length / 2) : 1;
+      var right = keySel >= half, row = right ? keySel - half : keySel;
+      if (k === 'ArrowDown') row++;
+      if (k === 'ArrowUp') row--;
+      if (k === 'ArrowRight') right = true;
+      if (k === 'ArrowLeft') right = false;
+      var n = right ? cards.length - half : half;
+      row = Math.max(0, Math.min(n - 1, row));
+      keySel = (right ? half : 0) + row;
+      e.preventDefault();
+    } else if (k === 'Enter' || k === ' ') {
       if (feed.srcObject && feed.paused) feed.play().catch(function () {});
-      tryStart();
-    } else if (e.key === 'f' || e.key === 'F') {
+      if ((phase === 'menu' || phase === 'result') && cards[keySel]) cards[keySel].act();
+    } else if (k === 'f' || k === 'F') {
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
-    } else if (e.key === 'm' || e.key === 'M') {
+    } else if (k === 'm' || k === 'M') {
       toast(Sound.toggle() ? '🔊 Ton an' : '🔇 Ton aus');
-    } else if (e.key === 'Escape' && (phase === 'playing' || phase === 'countdown' || phase === 'result')) {
-      bubbles = [];
-      setPhase(cam || demo ? 'ready' : 'waiting');
+    } else if (k === 'Escape' || k === 'Backspace') {
+      toMenu();
     }
   });
 
   if (demo) {
     window.addEventListener('pointermove', function (e) { mouse.x = e.clientX; mouse.y = e.clientY; mouse.at = performance.now(); });
-    window.addEventListener('pointerdown', function () { if (phase === 'ready' || phase === 'result') tryStart(); });
+    window.addEventListener('pointerdown', function (e) {
+      mouse.x = e.clientX; mouse.y = e.clientY; mouse.at = performance.now();
+      if (phase === 'menu' || phase === 'result') {
+        cards.forEach(function (c) { if (e.clientX > c.x && e.clientX < c.x + c.w && e.clientY > c.y && e.clientY < c.y + c.h) c.act(); });
+      } else onClap(players[0], e.clientX, e.clientY);
+    });
   }
 
   resize();
   requestAnimationFrame(frame);
   if (demo) {
     code = 'DEMO';
-    setPhase('ready');
+    setPhase('menu');
   } else {
     openRoom();
   }

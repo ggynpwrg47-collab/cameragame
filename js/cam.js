@@ -71,7 +71,7 @@
         opened = true;
         clearTimeout(timer);
         connected = true;
-        send({ t: 'hello', facing: facing });
+        send({ t: 'hello', role: 'cam', facing: facing });
         if (stream) link.sendStream(stream);
         setStatus('');
         renderInfo();
@@ -261,7 +261,7 @@
     $('flip').onclick = function () {
       facing = facing === 'user' ? 'environment' : 'user';
       localStorage.setItem('camgame-facing', facing);
-      startCamera().then(function () { send({ t: 'hello', facing: facing }); });
+      startCamera().then(function () { send({ t: 'hello', role: 'cam', facing: facing }); });
     };
     $('toMenu').onclick = function () { send({ t: 'cmd', c: 'menu' }); };
     $('games').onclick = function (e) {

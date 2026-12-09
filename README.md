@@ -15,7 +15,13 @@ Läuft komplett im Browser, ohne eigenen Server und ohne App-Installation (gleic
    (oder am Handy antippen, oder am TV mit Pfeiltasten + `Enter`).
 5. Nach der Runde: Hand auf **„Nochmal“** oder **„Andere Spiele“** halten.
 
-**Am TV/Laptop:** Pfeiltasten + `Enter` = Spiel wählen · `Esc` = zurück ins Menü · `F` = Vollbild · `M` = Ton an/aus
+### 🎮 Weitere Handys als Fernbedienung
+
+Im Menü zeigt der TV unten rechts einen kleinen QR-Code. Damit (oder über `…/remote.html` + Raum-Code) werden
+beliebig viele weitere Handys zur **Fernbedienung**: Spiel aussuchen, **⏸ Pause / ▶ Weiter**, 🔁 Nochmal,
+Runde abbrechen, Ton an/aus, und man sieht den Punktestand. Praktisch, wenn das Kamera-Handy schon fest steht.
+
+**Am TV/Laptop:** Pfeiltasten + `Enter` = Spiel wählen · `P` = Pause · `Esc` = zurück ins Menü · `F` = Vollbild · `M` = Ton an/aus
 
 ## Spiele
 

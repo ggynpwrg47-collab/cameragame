@@ -30,6 +30,8 @@
   var phase = 'connecting'; // connecting | waiting | menu | countdown | playing | result | error
   var phaseAt = performance.now();
   var cam = null;           // { cid, facing, hasVideo }
+  var conns = {};           // alle verbundenen Handys: cid → 'cam' | 'remote' | null (noch unbekannt)
+  var paused = false, pausedAt = 0;
   var pose = { at: 0, seq: 0, fw: 16, fh: 9, list: [] };
   var players = [newPlayer(0), newPlayer(1)];
   var nPlayers = 1;
@@ -88,20 +90,40 @@
         else toast('Verbindungsproblem (' + (type || 'unbekannt') + ')');
       },
       onConnect: function (cid) {
-        // immer nur ein Kamera-Handy: das neueste gewinnt
-        cam = { cid: cid, facing: 'environment', hasVideo: false };
-        Sound.join();
-        if (phase === 'waiting') setPhase('menu');
-        sendState(true);
+        // Rolle kommt gleich mit "hello": Kamera oder Fernbedienung
+        conns[cid] = null;
       },
       onData: function (cid, msg) {
-        if (!cam || cid !== cam.cid || !msg) return;
-        if (msg.t === 'pose') onPose(msg);
-        else if (msg.t === 'hello') { cam.facing = msg.facing; sendState(true); }
-        else if (msg.t === 'cmd' && msg.c === 'start') startGame(gameById(msg.game) || game);
-        else if (msg.t === 'cmd' && msg.c === 'menu') toMenu();
+        if (!msg || !(cid in conns)) return;
+        if (msg.t === 'hello') {
+          var role = msg.role === 'remote' ? 'remote' : 'cam';
+          var known = conns[cid];
+          conns[cid] = role;
+          if (role === 'cam') {
+            // immer nur ein Kamera-Handy: das neueste gewinnt
+            if (!cam || cam.cid !== cid) cam = { cid: cid, facing: msg.facing, hasVideo: false };
+            else cam.facing = msg.facing;
+            if (phase === 'waiting') setPhase('menu');
+          } else if (!known) {
+            toast('🎮 Fernbedienung verbunden');
+          }
+          if (!known) Sound.join();
+          sendState(true);
+          return;
+        }
+        if (msg.t === 'pose') { if (cam && cid === cam.cid) onPose(msg); return; }
+        if (msg.t !== 'cmd') return;
+        // Befehle von Kamera-Handy und Fernbedienungen
+        if (msg.c === 'start') startGame(gameById(msg.game) || game);
+        else if (msg.c === 'again') startGame(game);
+        else if (msg.c === 'menu') toMenu();
+        else if (msg.c === 'pause') setPause(!paused);
+        else if (msg.c === 'sound') { toast(Sound.toggle() ? '🔊 Ton an' : '🔇 Ton aus'); sendState(true); }
       },
       onClose: function (cid) {
+        var role = conns[cid];
+        delete conns[cid];
+        if (role === 'remote') { toast('🎮 Fernbedienung getrennt'); return; }
         if (!cam || cid !== cam.cid) return;
         cam = null;
         feed.srcObject = null;
@@ -131,18 +153,20 @@
   }
 
   function sendState(force) {
-    if (!net || !cam) return;
+    if (!net) return;
+    var ids = Object.keys(conns).filter(function (c) { return conns[c]; });
+    if (!ids.length) return;
     var msg = {
-      t: 'state', phase: phase,
+      t: 'state', phase: phase, paused: paused, sound: Sound.isOn(), camera: !!cam,
       game: { id: game.id, icon: game.icon, title: game.title },
       games: GAMES.map(function (g) { return { id: g.id, icon: g.icon, title: g.title }; }),
-      time: phase === 'playing' ? Math.max(0, Math.ceil(game.duration - (performance.now() - roundStart) / 1000)) : 0,
+      time: phase === 'playing' ? Math.max(0, Math.ceil(game.duration - ((paused ? pausedAt : performance.now()) - roundStart) / 1000)) : 0,
       scores: (phase === 'playing' || phase === 'result') ? players.slice(0, nPlayers).map(function (p) { return p.score; }) : []
     };
     var key = JSON.stringify(msg);
     if (!force && key === lastStateSent) return;
     lastStateSent = key;
-    net.send(cam.cid, msg);
+    ids.forEach(function (c) { net.send(c, msg); });
   }
 
   /* ================================================================ Körperpunkte */
@@ -407,15 +431,29 @@
     sendState(true);
   }
 
+  // Pause: Spiel und Uhr anhalten; beim Weitermachen die Pausenzeit überspringen
+  function setPause(on) {
+    if (on === paused) return;
+    if (on && phase !== 'playing' && phase !== 'countdown') return;
+    var now = performance.now();
+    if (on) { paused = true; pausedAt = now; }
+    else { var d = now - pausedAt; roundStart += d; phaseAt += d; paused = false; last = now; }
+    renderPanel();
+    sendState(true);
+  }
+
   function toMenu() {
     if (phase === 'connecting' || phase === 'error') return;
+    paused = false;
     if (phase === 'playing' && game.end) game.end(api);
     setPhase(cam || demo ? 'menu' : 'waiting');
   }
 
   function startGame(g) {
     if (!g || (phase !== 'menu' && phase !== 'result')) return;
+    if (!cam && !demo) { toast('📷 Erst ein Kamera-Handy verbinden'); return; }
     game = g;
+    paused = false;
     var now = performance.now();
     nPlayers = Math.max(1, Math.min(2, visiblePlayers(now)));
     players.forEach(function (pl) { pl.score = 0; pl.combo = 0; pl.lastPop = 0; });
@@ -707,10 +745,11 @@
         '<p class="code-label">Raum-Code</p><div class="room-code">' + esc(code) + '</div>' +
         '<p class="muted small">' + esc(joinUrl()) + '</p>' +
         '</div></div>' +
-        '<p class="muted">Handy quer unter oder neben den Fernseher stellen, Rückkamera zu euch. 2–3 m Abstand.</p>' +
+        '<p class="muted">Handy quer unter oder neben den Fernseher stellen, Rückkamera zu euch. 2–3 m Abstand.<br>' +
+        'Weitere Handys können danach als 🎮 Fernbedienung dazukommen.</p>' +
         '</div>';
     } else if (phase === 'menu') {
-      h = '<div class="banner"><p id="menuHint"></p></div>';
+      h = '<div class="banner menu"><p id="menuHint"></p>' + (demo ? '' : remoteQr()) + '</div>';
     } else if (phase === 'countdown') {
       h = '<div class="banner howto">' +
         '<h1>' + game.icon + ' <span class="logo">' + esc(game.title) + '</span></h1>' +
@@ -738,9 +777,23 @@
         '<p class="muted">✋ Hand auf „Nochmal“ oder „Andere Spiele“ halten</p>' +
         '</div>';
     }
+    if (paused) {
+      h = '<div class="card"><div class="big-emoji">⏸</div><h1>Pause</h1>' +
+        '<p class="muted">Weiter mit ▶ auf der Fernbedienung oder Taste P</p></div>';
+    }
     panel.innerHTML = h;
     hintKey = '';
     updateHud(true);
+  }
+
+  // kleiner QR-Code fürs Menü: weitere Handys als Fernbedienung
+  function remoteQr() {
+    var url = joinUrl().replace('cam.html', 'remote.html');
+    var qr = qrcode(0, 'L');
+    qr.addData(url);
+    qr.make();
+    return '<div class="mini-qr"><div class="qr-s">' + qr.createSvgTag({ cellSize: 3, margin: 1, scalable: true }) + '</div>' +
+      '<div>🎮 <b>Fernbedienung</b><br><span class="muted">Code ' + esc(code) + '</span></div></div>';
   }
 
   var hintKey = '';
@@ -773,6 +826,7 @@
     var dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     updateHands(now, dt);
+    if (paused) { draw(now); return; }
     syncApi(now);
 
     if (phase === 'menu' || phase === 'result') updateCards(dt, now);
@@ -833,6 +887,8 @@
       if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
     } else if (k === 'm' || k === 'M') {
       toast(Sound.toggle() ? '🔊 Ton an' : '🔇 Ton aus');
+    } else if (k === 'p' || k === 'P' || k === 'MediaPlayPause') {
+      setPause(!paused);
     } else if (k === 'Escape' || k === 'Backspace') {
       toMenu();
     }

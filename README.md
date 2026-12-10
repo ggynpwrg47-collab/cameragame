@@ -34,9 +34,10 @@ Alle Spiele dauern 60 Sekunden, allein (Rekordjagd) oder zu zweit: 💙 Blau (li
 | ☄️ **Meteoritenregen** | Steine fallen vom Himmel (rote Warnung oben). Mit dem **ganzen Körper ausweichen**: Fürs Durchhalten gibt's laufend Punkte, jeder Treffer an Kopf oder Rumpf −40. ⭐ einsammeln = +25. |
 | 🧤 **Torwart** | Bälle fliegen aus der Tiefe aufs Tor, ein Kreis zeigt, wo sie ankommen. Mit den Händen halten = +20, Goldball +40. Zu zweit hütet jeder seine Tor-Hälfte. |
 | 👏 **Fliegen klatschen** | Insekten schwirren herum: **in die Hände klatschen**, wo eine 🐝 Biene (+15) oder 🪰 Fliege (+25) ist. 🦋 Schmetterlinge verschonen (−20)! |
+| 🧱 **Mauer-Lauf** | Eine Mauer mit einem Figuren-Loch kommt aus der Tiefe auf euch zu. Rechtzeitig die Haltung einnehmen (Flugzeug, Superheld, Disco …), manchmal auch **einen Schritt zur Seite** (👉) oder **ducken**. Ein farbiger Umriss zeigt, wo ihr stehen müsst, grüne/rote Punkte zeigen, was schon passt. Perfekt = +50, knapp = +25, sonst BUMM! |
 | 🕺 **Figuren-Challenge** | Eine Figur wird angesagt (Flugzeug, Superheld, Pinguin, Disco …), an jedem Spieler erscheinen zwei Zielkreise. Beide Hände rein, je schneller, desto mehr Punkte. Wer zu zweit Erster ist, bekommt +10. |
 
-Weitere Ideen: Loch in der Wand, Rhythmus-Tanz, Quiz mit dem Körper, Schere-Stein-Papier.
+Weitere Ideen: Rhythmus-Tanz, Quiz mit dem Körper, Schere-Stein-Papier.
 
 ### Eigene Spiele
 
@@ -62,7 +63,7 @@ Jedes Spiel ist eine Datei in [`js/games/`](js/games/) und meldet sich mit `CamG
 python3 -m http.server 8000
 ```
 
-- `http://localhost:8000/tv.html?demo`: Die **Maus ist die Hand** (Klick = Klatschen), zum Ausprobieren. Die Figuren-Challenge braucht einen echten Körper und fehlt hier.
+- `http://localhost:8000/tv.html?demo`: Die **Maus ist die Hand** (Klick = Klatschen), zum Ausprobieren. Figuren-Challenge und Mauer-Lauf brauchen einen echten Körper und fehlen hier.
 - `http://localhost:8000/tv.html?local`: TV und Kamera-Seite in zwei Tabs desselben Browsers, ohne Internet
   (Laptop-Kamera, nur Skelett, kein Videobild am „TV“).
 

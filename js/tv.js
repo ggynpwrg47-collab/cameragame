@@ -521,7 +521,7 @@
       // Karten links und rechts am Rand: Die Spieler stehen in der Mitte und greifen zur Seite
       var half = Math.ceil(GAMES.length / 2);
       var cw = W * 0.19, gy = H * 0.025;
-      var ch = Math.min(H * 0.2, (H * 0.8 - (half - 1) * gy) / half);
+      var ch = Math.min(H * 0.2, (H * 0.7 - (half - 1) * gy) / half);  // unten bleibt Platz für den Hinweisbalken
       GAMES.forEach(function (g, i) {
         var right = i >= half, r = right ? i - half : i;
         cards.push({ x: right ? W * 0.975 - cw : W * 0.025, y: H * 0.04 + r * (ch + gy), w: cw, h: ch, icon: g.icon, title: g.title, sub: bestOf(g.id) ? '🏆 ' + bestOf(g.id) : '', dwell: 0, act: (function (gg) { return function () { startGame(gg); }; })(g) });
